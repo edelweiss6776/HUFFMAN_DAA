@@ -1,0 +1,258 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import heapq
+from collections import defaultdict
+
+# ---------------- Huffman Logic ----------------
+class HuffmanNode:
+    def __init__(self, char=None, freq=0, left=None, right=None):
+        self.char = char
+        self.freq = freq
+        self.left = left
+        self.right = right
+
+    def __lt__(self, other):
+        return self.freq < other.freq
+
+    def is_leaf(self):
+        return self.left is None and self.right is None
+
+
+def build_frequency_map(text):
+    freq = defaultdict(int)
+    for c in text:
+        freq[c] += 1
+    return freq
+
+
+def build_huffman_tree(freq_map, steps):
+    heap = [HuffmanNode(char=c, freq=f) for c, f in freq_map.items()]
+    heapq.heapify(heap)
+
+    steps.append(("heap", list(heap)))
+
+    while len(heap) > 1:
+        left = heapq.heappop(heap)
+        right = heapq.heappop(heap)
+
+        steps.append(("select", (left, right)))
+
+        merged = HuffmanNode(freq=left.freq + right.freq, left=left, right=right)
+        heapq.heappush(heap, merged)
+
+        steps.append(("merge", merged))
+        steps.append(("heap", list(heap)))
+
+    return heap[0]
+
+
+def generate_codes(node, code="", codes=None, steps=None):
+    if codes is None:
+        codes = {}
+    if node is None:
+        return codes
+
+    if node.is_leaf():
+        codes[node.char] = code if code else "0"
+        if steps is not None:
+            steps.append(("code_leaf", (node, code)))
+        return codes
+
+    if steps is not None:
+        steps.append(("traverse_left", node))
+    generate_codes(node.left, code + "0", codes, steps)
+
+    if steps is not None:
+        steps.append(("traverse_right", node))
+    generate_codes(node.right, code + "1", codes, steps)
+
+    return codes
+
+# ---------------- GUI ----------------
+class HuffmanGUI:
+    def __init__(self, root):
+        self.root = root
+        self.dark_mode = False
+        self.root.title("Huffman Visualizer - SENPAI Edition")
+        self.root.geometry("1300x800")
+
+        self.steps = []
+        self.step_index = 0
+        self.playing = False
+
+        self.create_layout()
+
+    def create_layout(self):
+        top = tk.Frame(self.root)
+        top.pack(fill="x", pady=5)
+
+        tk.Label(top, text="📝 Input:").pack(side="left")
+        self.input_entry = tk.Entry(top, width=40)
+        self.input_entry.pack(side="left", padx=5)
+
+        tk.Button(top, text="▶ Start", command=self.start).pack(side="left")
+        tk.Button(top, text="🌙 Toggle Dark Mode", command=self.toggle_theme).pack(side="left", padx=10)
+
+        control = tk.Frame(self.root)
+        control.pack(pady=5)
+
+        tk.Button(control, text="⏮ Prev", command=self.prev_step).pack(side="left")
+        tk.Button(control, text="⏭ Next", command=self.next_step).pack(side="left")
+        tk.Button(control, text="▶ Play", command=self.play).pack(side="left")
+        tk.Button(control, text="⏸ Pause", command=self.pause).pack(side="left")
+
+        self.speed = tk.DoubleVar(value=1.0)
+        tk.Scale(control, from_=0.5, to=3, resolution=0.5, orient="horizontal", label="Speed", variable=self.speed).pack(side="left")
+
+        main = tk.Frame(self.root)
+        main.pack(fill="both", expand=True)
+
+        # Canvas
+        self.canvas = tk.Canvas(main, bg="white")
+        self.canvas.pack(side="left", fill="both", expand=True)
+
+        # Right panel
+        right = tk.Frame(main, width=320)
+        right.pack(side="right", fill="y")
+
+        tk.Label(right, text="📘 Teaching Panel", font=("Arial", 12, "bold")).pack()
+        self.teach_label = tk.Label(right, text="Explanation", wraplength=300, justify="left")
+        self.teach_label.pack(pady=5)
+
+        tk.Label(right, text="📊 Frequency Table").pack()
+        self.freq_table = ttk.Treeview(right, columns=("char", "freq"), show="headings", height=5)
+        self.freq_table.heading("char", text="Char")
+        self.freq_table.heading("freq", text="Freq")
+        self.freq_table.pack()
+
+        tk.Label(right, text="💻 Code Table").pack()
+        self.code_table = ttk.Treeview(right, columns=("char", "code"), show="headings", height=5)
+        self.code_table.heading("char", text="Char")
+        self.code_table.heading("code", text="Code")
+        self.code_table.pack()
+
+        tk.Label(right, text="🎯 Heap Visualization").pack()
+        self.heap_frame = tk.Frame(right)
+        self.heap_frame.pack()
+
+    def toggle_theme(self):
+        self.dark_mode = not self.dark_mode
+        bg = "#1e1e1e" if self.dark_mode else "white"
+        fg = "white" if self.dark_mode else "black"
+        self.canvas.config(bg=bg)
+        self.teach_label.config(bg=bg, fg=fg)
+
+    def start(self):
+        text = self.input_entry.get()
+        if not text:
+            messagebox.showerror("Error", "Input required")
+            return
+
+        self.steps.clear()
+        freq = build_frequency_map(text)
+
+        self.steps.append(("freq", freq))
+        root = build_huffman_tree(freq, self.steps)
+        generate_codes(root, "", {}, self.steps)
+
+        self.tree_root = root
+        self.step_index = 0
+        self.show_step()
+
+    def draw_tree(self, node, x, y, dx, highlight=None):
+        if node is None:
+            return
+
+        color = "lightblue"
+        if highlight and node == highlight:
+            color = "red"
+
+        label = f"{node.char}:{node.freq}" if node.char else f"*:{node.freq}"
+        self.canvas.create_oval(x-20, y-20, x+20, y+20, fill=color)
+        self.canvas.create_text(x, y, text=label)
+
+        if node.left:
+            self.canvas.create_line(x, y, x-dx, y+80)
+            self.canvas.create_text(x-dx//2, y+40, text="0", fill="green")
+            self.draw_tree(node.left, x-dx, y+80, dx//2, highlight)
+
+        if node.right:
+            self.canvas.create_line(x, y, x+dx, y+80)
+            self.canvas.create_text(x+dx//2, y+40, text="1", fill="green")
+            self.draw_tree(node.right, x+dx, y+80, dx//2, highlight)
+
+    def draw_heap(self, heap):
+        for widget in self.heap_frame.winfo_children():
+            widget.destroy()
+
+        for n in heap:
+            tk.Label(self.heap_frame, text=f"{n.char}:{n.freq}", bg="lightgray").pack(side="left", padx=2)
+
+    def show_step(self):
+        self.canvas.delete("all")
+
+        kind, data = self.steps[self.step_index]
+
+        highlight = None
+
+        if kind == "freq":
+            self.teach_label.config(text="Step 1: Counting character frequencies")
+            for i in self.freq_table.get_children():
+                self.freq_table.delete(i)
+            for k, v in data.items():
+                self.freq_table.insert("", "end", values=(k, v))
+
+        elif kind == "heap":
+            self.teach_label.config(text="Building and updating min-heap")
+            self.draw_heap(data)
+
+        elif kind == "select":
+            self.teach_label.config(text="Selecting two lowest frequency nodes")
+            highlight = data[0]
+
+        elif kind == "merge":
+            self.teach_label.config(text="Merging nodes into new parent")
+            highlight = data
+
+        elif kind == "traverse_left":
+            self.teach_label.config(text="Traversing left (0)")
+            highlight = data
+
+        elif kind == "traverse_right":
+            self.teach_label.config(text="Traversing right (1)")
+            highlight = data
+
+        elif kind == "code_leaf":
+            self.teach_label.config(text="Assigning code to leaf node")
+            highlight = data[0]
+
+        self.draw_tree(self.tree_root, 500, 50, 200, highlight)
+
+    def next_step(self):
+        if self.step_index < len(self.steps)-1:
+            self.step_index += 1
+            self.show_step()
+
+    def prev_step(self):
+        if self.step_index > 0:
+            self.step_index -= 1
+            self.show_step()
+
+    def play(self):
+        self.playing = True
+        self.auto()
+
+    def auto(self):
+        if self.playing and self.step_index < len(self.steps)-1:
+            self.step_index += 1
+            self.show_step()
+            self.root.after(int(1000/self.speed.get()), self.auto)
+
+    def pause(self):
+        self.playing = False
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = HuffmanGUI(root)
+    root.mainloop()
